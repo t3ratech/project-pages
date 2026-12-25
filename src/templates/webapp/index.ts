@@ -199,10 +199,11 @@ export function parseDetails(project: ProjectConfig): WebappDetails {
 }
 
 /**
- * Whether the web manifest in the project folder makes the app installable.
- * Undefined when there is no web manifest. Browser extension manifests are skipped.
+ * Reads the first web app manifest found in the project folder.
+ * Returns undefined when there is no web manifest. Browser extension manifests
+ * (files that carry manifest_version) are skipped. Throws on invalid JSON.
  */
-export function manifestInstallable(projectRoot: string): boolean | undefined {
+export function readWebManifest(projectRoot: string): { file: string; data: Record<string, unknown> } | undefined {
   for (const rel of MANIFEST_FILES) {
     const file = join(projectRoot, rel);
     if (!existsSync(file)) continue;
@@ -213,9 +214,25 @@ export function manifestInstallable(projectRoot: string): boolean | undefined {
       throw new Error(`Invalid JSON in web manifest ${rel}: ${(error as Error).message}`);
     }
     if (!isRecord(data) || 'manifest_version' in data) continue;
-    return typeof data.display === 'string' && INSTALLABLE_DISPLAY.includes(data.display);
+    return { file, data };
   }
   return undefined;
+}
+
+/** The web manifest's "display" mode, or undefined when there is no web manifest. */
+export function manifestDisplay(projectRoot: string): string | undefined {
+  const manifest = readWebManifest(projectRoot);
+  if (!manifest) return undefined;
+  return typeof manifest.data.display === 'string' ? manifest.data.display : undefined;
+}
+
+/**
+ * Whether the web manifest in the project folder makes the app installable.
+ * Undefined when there is no web manifest. Browser extension manifests are skipped.
+ */
+export function manifestInstallable(projectRoot: string): boolean | undefined {
+  const display = manifestDisplay(projectRoot);
+  return display === undefined ? undefined : INSTALLABLE_DISPLAY.includes(display);
 }
 
 /** Text for an HTML attribute that Starlight renders with set:html. */
@@ -288,6 +305,7 @@ interface Built {
   launchUrl: string | undefined;
   launchLabel: string;
   installable: boolean;
+  displayMode: string | undefined;
 }
 
 function homePage(ctx: TemplateContext, built: Built, related: PageSpec[]): PageSpec {
@@ -405,9 +423,11 @@ function launchPage(ctx: TemplateContext, built: Built): PageSpec {
   );
 
   if (built.installable) {
+    const mode = built.displayMode ?? 'standalone';
     parts.push(
       '## Install it as an app',
       `You can add ${name} to your computer or phone. It then opens in its own window, like other apps.`,
+      `The web manifest declares display mode ${escapeMd(mode)}.`,
       installTabs(project.name),
     );
   }
@@ -509,6 +529,7 @@ export function pages(ctx: TemplateContext): PageSpec[] {
     launchUrl,
     launchLabel: details.launchLabel ?? `Open ${project.name}`,
     installable: details.installable ?? manifestInstallable(ctx.projectRoot) ?? false,
+    displayMode: manifestDisplay(ctx.projectRoot),
   };
 
   const changelog = changelogPage(ctx, ORDER.changelog);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { configPathFor, loadSiteConfig } from '../src/config/load.ts';
 import type { ProjectConfig, SiteConfig } from '../src/config/types.ts';
 import type { PageSpec, TemplateContext } from '../src/templates/types.ts';
-import { manifestInstallable, pages, parseDetails } from '../src/templates/webapp/index.ts';
+import { manifestDisplay, manifestInstallable, pages, parseDetails } from '../src/templates/webapp/index.ts';
 
 const SAMPLE_REPO = fileURLToPath(new URL('../sample', import.meta.url));
 
@@ -139,11 +139,58 @@ describe('webapp template', () => {
     const root = join(dir, 'manifests');
     mkdirSync(root, { recursive: true });
     assert.equal(manifestInstallable(root), undefined);
+    assert.equal(manifestDisplay(root), undefined);
     writeFileSync(join(root, 'site.webmanifest'), JSON.stringify({ display: 'browser' }));
     assert.equal(manifestInstallable(root), false);
+    assert.equal(manifestDisplay(root), 'browser');
     const ext = join(dir, 'extension');
     mkdirSync(join(ext, 'public'), { recursive: true });
     writeFileSync(join(ext, 'public', 'manifest.json'), JSON.stringify({ manifest_version: 3, display: 'standalone' }));
     assert.equal(manifestInstallable(ext), undefined);
+    assert.equal(manifestDisplay(ext), undefined);
+  });
+
+  test('manifestInstallable is true for installable display modes', () => {
+    const root = join(dir, 'installable');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'manifest.webmanifest'), JSON.stringify({ display: 'standalone', name: 'Demo' }));
+    assert.equal(manifestInstallable(root), true);
+    assert.equal(manifestDisplay(root), 'standalone');
+  });
+
+  test('manifestInstallable is false when display is not installable', () => {
+    const root = join(dir, 'noninstallable');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'manifest.webmanifest'), JSON.stringify({ display: 'browser', name: 'Demo' }));
+    assert.equal(manifestInstallable(root), false);
+    assert.equal(manifestDisplay(root), 'browser');
+  });
+
+  test('launch page reports the manifest display mode when installable', () => {
+    const repo = join(dir, 'display-mode');
+    mkdirSync(join(repo, 'app', 'public'), { recursive: true });
+    writeFileSync(
+      join(repo, 'app', 'public', 'manifest.webmanifest'),
+      JSON.stringify({ display: 'fullscreen', name: 'Demo App' }),
+    );
+
+    const project: ProjectConfig = {
+      slug: 'demo-app',
+      name: 'Demo App',
+      type: 'webapp',
+      repoUrl: 'https://github.com/example/demo-app',
+      summary: 'A demo app.',
+      path: 'app',
+      details: { launchUrl: 'https://demo.example.org' },
+    };
+    const ctx: TemplateContext = {
+      site: { title: 'T', description: 'D' },
+      project,
+      repoRoot: repo,
+      projectRoot: join(repo, 'app'),
+    };
+    const list = pages(ctx);
+    const launch = bySlug(list, 'launch');
+    assert.match(launch.body, /The web manifest declares display mode fullscreen\./);
   });
 });
